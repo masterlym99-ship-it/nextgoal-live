@@ -69,7 +69,10 @@
 (() => {
   // ---------- layout scaling ----------
   const stage = document.getElementById('stage');
-  function fit(){ const s=Math.min(innerWidth/1080, innerHeight/1920); stage.style.transform=`translate(-50%,-50%) scale(${s})`; }
+  const FILL = new URLSearchParams(location.search).get('fill')==='1';
+  function fit(){
+    if (FILL){ stage.style.left='0'; stage.style.top='0'; stage.style.transformOrigin='0 0'; stage.style.transform=`scale(${innerWidth/1080},${innerHeight/1920})`; return; }
+    const s=Math.min(innerWidth/1080, innerHeight/1920); stage.style.transform=`translate(-50%,-50%) scale(${s})`; }
   addEventListener('resize', fit); fit();
 
   const params = new URLSearchParams(location.search);
