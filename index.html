@@ -48,3 +48,270 @@
     <div class="score">
       <div class="team real">REAL MADRID</div>
       <div class="num" id="score">0 - 0</div>
+      <div class="team barca">BARÇA</div>
+    </div>
+    <div class="sub" id="matchinfo">First to 3 goals wins the match</div>
+  </div>
+  <div id="feed"></div>
+  <div id="banner"></div>
+  <div class="howto">
+    <div class="card">Comment <b>1</b> = <b>REAL</b> ⚪<br>Comment <b>2</b> = <b>BARÇA</b> 🔵🔴</div>
+    <div class="card">❤️ Tap = push the ball<br>🎁 Gift = <b>POWER SHOT</b><br>➕ Follow = boost</div>
+  </div>
+  <div class="fans">
+    <div class="fanbox fanR"><h3>⚪ REAL TOP FANS</h3><div id="topR"></div></div>
+    <div class="fanbox fanB"><h3>🔵🔴 BARÇA TOP FANS</h3><div id="topB"></div></div>
+  </div>
+  <div class="foot">Pick your team and push the ball into the goal! 🔥</div>
+  <div id="status">connecting…</div>
+</div></div>
+<script>
+(() => {
+  // ---------- layout scaling ----------
+  const stage = document.getElementById('stage');
+  function fit(){ const s=Math.min(innerWidth/1080, innerHeight/1920); stage.style.transform=`translate(-50%,-50%) scale(${s})`; }
+  addEventListener('resize', fit); fit();
+
+  const params = new URLSearchParams(location.search);
+  const GOALS_TO_WIN = +(params.get('goals') || 3);
+  const VOICE_ON = params.get('voice') !== '0';
+
+  // ---------- state ----------
+  const c = document.getElementById('c'), g = c.getContext('2d');
+  const PITCH = {x:150, y:480, w:780, h:770};        // vertical pitch, Barça goal top, Real goal bottom
+  const midY = PITCH.y + PITCH.h/2;
+  let ball = {x:540, y:midY, vy:0, vx:0};
+  let score = {R:0, B:0};
+  let frozenUntil = 0;
+  const teamOf = new Map();          // uniqueId -> 'R' | 'B'
+  const fans = {R:new Map(), B:new Map()}; // uniqueId -> {name, pts}
+  const giftSeen = new Map();        // streak dedupe
+  let power = {R:0, B:0};            // recent push power for bars
+  let particles = [];
+
+  function hashTeam(id){ let h=0; for(const ch of String(id)) h=(h*31+ch.charCodeAt(0))|0; return (h&1)?'R':'B'; }
+  function getTeam(id){ if(!teamOf.has(id)) teamOf.set(id, hashTeam(id)); return teamOf.get(id); }
+  const tName = t => t==='R' ? 'REAL' : 'BARÇA';
+
+  // ---------- feed ----------
+  const feed = document.getElementById('feed');
+  function addFeed(html){
+    const d=document.createElement('div'); d.innerHTML=`<span class="ev">${html}</span>`;
+    feed.prepend(d); while(feed.children.length>2) feed.lastChild.remove();
+  }
+  const esc = s => String(s||'').replace(/[&<>"]/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m])).slice(0,22);
+
+  // ---------- fans board ----------
+  function credit(id, name, team, pts){
+    const m=fans[team]; const f=m.get(id)||{name, pts:0}; f.name=name||f.name; f.pts+=pts; m.set(id,f);
+  }
+  function renderFans(){
+    for(const t of ['R','B']){
+      const top=[...fans[t].values()].sort((a,b)=>b.pts-a.pts).slice(0,4);
+      document.getElementById('top'+t).innerHTML = top.length
+        ? top.map((f,i)=>`<div class="row"><span>${['🥇','🥈','🥉','④'][i]} ${esc(f.name)}</span><span>${Math.round(f.pts)}</span></div>`).join('')
+        : '<div style="opacity:.6">Be the first! 👆</div>';
+    }
+  }
+  setInterval(renderFans, 1000); renderFans();
+
+  // ---------- core push ----------
+  function push(team, amount, id, name){
+    if (performance.now() < frozenUntil) { credit(id,name,team,amount); return; }
+    const dir = team==='R' ? -1 : 1;           // Real attacks up (towards Barça goal), Barça attacks down
+    ball.vy += dir * Math.min(amount, 400) * 0.06;
+    ball.vx += (Math.random()-.5) * Math.min(amount,60) * 0.05;
+    power[team] = Math.min(power[team] + amount, 400);
+    credit(id, name, team, amount);
+    for(let i=0;i<Math.min(12, 2+amount/5);i++) particles.push({x:ball.x,y:ball.y,vx:(Math.random()-.5)*8,vy:(Math.random()-.5)*8,life:1,col:team==='R'?'#ffffff':(Math.random()<.5?'#a50044':'#2f7bd8')});
+  }
+
+  // ---------- event handling (TikFinity Event API) ----------
+  function handle(ev, d){
+    d = d || {};
+    const id = d.uniqueId || d.userId || (d.user && d.user.uniqueId) || 'viewer';
+    const name = d.nickname || d.uniqueId || (d.user && (d.user.nickname||d.user.uniqueId)) || 'viewer';
+    if (ev==='chat'){
+      const msg = String(d.comment||'').trim().toLowerCase();
+      let pick = null;
+      if (/^1\b/.test(msg) || /\breal\b|madrid/.test(msg)) pick='R';
+      else if (/^2\b/.test(msg) || /bar[cç]a|barcelona/.test(msg)) pick='B';
+      if (pick){
+        const prev=teamOf.get(id); teamOf.set(id,pick);
+        if (prev!==pick){ addFeed(`${esc(name)} joined ${pick==='R'?'⚪ REAL':'🔵🔴 BARÇA'}`); push(pick, 3, id, name); }
+      }
+    } else if (ev==='like'){
+      const n = +d.likeCount || 1; const t=getTeam(id);
+      push(t, n, id, name);
+    } else if (ev==='gift'){
+      const key = (d.msgId || (id+'_'+d.giftId+'_'+(d.groupId||'')));
+      const rc = +d.repeatCount || 1;
+      let count = rc;
+      if (+d.giftType === 1){ const seen = giftSeen.get(key)||0; count = Math.max(0, rc - seen); giftSeen.set(key, rc); if (d.repeatEnd) giftSeen.delete(key); }
+      if (count<=0) return;
+      const coins = (+d.diamondCount || 1) * count; const t=getTeam(id);
+      push(t, 25 + coins*12, id, name);
+      addFeed(`🎁 ${esc(name)} ${count>1?count+'x ':''}${esc(d.giftName||'gift')} → POWER SHOT ${t==='R'?'⚪':'🔵🔴'}`);
+      if (coins>=5) say(`What a power shot from ${name} for ${t==='R'?'Real Madrid':'Barça'}!`, true);
+    } else if (ev==='follow' || (ev==='social' && /follow/i.test(d.displayType||d.label||''))){
+      const t=getTeam(id); push(t, 20, id, name); addFeed(`➕ ${esc(name)} followed! boost ${t==='R'?'⚪':'🔵🔴'}`);
+    } else if (ev==='share' || (ev==='social' && /share/i.test(d.displayType||d.label||''))){
+      const t=getTeam(id); push(t, 12, id, name); addFeed(`🔁 ${esc(name)} shared! ${t==='R'?'⚪':'🔵🔴'}`);
+    } else if (ev==='member'){
+      if (Math.random()<.3) addFeed(`👋 ${esc(name)} — comment 1 or 2!`);
+    }
+  }
+
+  // ---------- websocket ----------
+  const status = document.getElementById('status');
+  const WS_URL = params.get('ws') || 'ws://localhost:21213/';
+  function connect(){
+    let ws; try { ws = new WebSocket(WS_URL); } catch(e){ setTimeout(connect, 3000); return; }
+    ws.onopen = () => { status.textContent = '● linked'; };
+    ws.onclose = () => { status.textContent = '○ reconnecting…'; setTimeout(connect, 3000); };
+    ws.onerror = () => { try{ws.close();}catch(e){} };
+    ws.onmessage = (m) => { try { const j = JSON.parse(m.data); if (j && j.event) handle(j.event, j.data); } catch(e){} };
+  }
+  if (params.get('ws') !== 'off') connect();
+
+  // ---------- test controls (keyboard / ?demo=1) ----------
+  addEventListener('keydown', e => {
+    const k=e.key.toLowerCase();
+    if (k==='q') handle('like',{uniqueId:'test_real',nickname:'TestReal',likeCount:15});
+    if (k==='w') handle('like',{uniqueId:'test_barca',nickname:'TestBarca',likeCount:15});
+    if (k==='a') { teamOf.set('gift_real','R'); handle('gift',{uniqueId:'gift_real',nickname:'GiftReal',giftName:'Rose',diamondCount:1,repeatCount:1,giftType:2}); }
+    if (k==='s') { teamOf.set('gift_barca','B'); handle('gift',{uniqueId:'gift_barca',nickname:'GiftBarca',giftName:'Rose',diamondCount:1,repeatCount:1,giftType:2}); }
+    if (k==='1') handle('chat',{uniqueId:'u'+Math.random(),nickname:'Fan'+Math.floor(Math.random()*99),comment:'1'});
+    if (k==='2') handle('chat',{uniqueId:'u'+Math.random(),nickname:'Fan'+Math.floor(Math.random()*99),comment:'2'});
+  });
+  if (params.get('demo')==='1') setInterval(()=>{ const t=Math.random()<.5; handle('like',{uniqueId:t?'demoR':'demoB',nickname:t?'DemoReal':'DemoBarca',likeCount:5+Math.floor(Math.random()*20)}); teamOf.set('demoR','R'); teamOf.set('demoB','B'); }, 700);
+
+  // ---------- commentator voice + sounds ----------
+  let lastSay = 0;
+  function say(text, important){
+    if (!VOICE_ON || !('speechSynthesis' in window)) return;
+    const now=performance.now(); if (!important && now-lastSay<9000) return; if (important && now-lastSay<2500) return;
+    lastSay=now;
+    try{
+      speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(text);
+      const vs=speechSynthesis.getVoices();
+      const v=vs.find(v=>/en-GB/i.test(v.lang)&&/male|ryan|george|daniel|thomas/i.test(v.name)) || vs.find(v=>/en-GB/i.test(v.lang)) || vs.find(v=>/^en/i.test(v.lang));
+      if (v) u.voice=v; u.rate=1.05; u.pitch=1; u.volume=1; speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  let actx=null;
+  function tone(freq, dur, type='sine', vol=.15){
+    try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+      const o=actx.createOscillator(), gn=actx.createGain(); o.type=type; o.frequency.value=freq;
+      gn.gain.setValueAtTime(vol, actx.currentTime); gn.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime+dur);
+      o.connect(gn).connect(actx.destination); o.start(); o.stop(actx.currentTime+dur);
+    }catch(e){}
+  }
+  function goalHorn(){ tone(220,1.2,'sawtooth',.12); setTimeout(()=>tone(277,1.0,'sawtooth',.1),150); setTimeout(()=>tone(330,1.2,'sawtooth',.1),300); }
+
+  const banner=document.getElementById('banner');
+  function showBanner(html, ms){ banner.innerHTML=html; banner.style.opacity=1; setTimeout(()=>banner.style.opacity=0, ms); }
+
+  function goal(team){
+    score[team]++; document.getElementById('score').textContent = `${score.R} - ${score.B}`;
+    goalHorn();
+    const top=[...fans[team].values()].sort((a,b)=>b.pts-a.pts)[0];
+    showBanner(`GOAL!<small>${team==='R'?'⚪ REAL MADRID':'🔵🔴 BARÇA'}${top?' · MVP '+esc(top.name):''}</small>`, 2600);
+    say(`Goal! ${team==='R'?'Real Madrid':'Barça'} score! ${score.R} to ${score.B}.${top?' Huge push from '+top.name+'.':''}`, true);
+    frozenUntil = performance.now()+3000;
+    for(let i=0;i<80;i++) particles.push({x:ball.x,y:ball.y,vx:(Math.random()-.5)*22,vy:(Math.random()-.5)*22,life:1.4,col:['#f5c542','#fff','#a50044','#2f7bd8'][i%4]});
+    if (score[team] >= GOALS_TO_WIN){
+      setTimeout(()=>{
+        showBanner(`${team==='R'?'REAL MADRID':'BARÇA'}<small>🏆 WINS THE MATCH ${score.R}-${score.B}</small>`, 4500);
+        say(`Full time! ${team==='R'?'Real Madrid':'Barça'} win the match! New match starting now. Comment 1 or 2 to pick your team!`, true);
+        frozenUntil = performance.now()+5000;
+        setTimeout(()=>{ score={R:0,B:0}; document.getElementById('score').textContent='0 - 0'; fans.R.clear(); fans.B.clear(); renderFans(); }, 5000);
+      }, 2700);
+    }
+    setTimeout(()=>{ ball={x:540,y:midY,vy:0,vx:0}; }, 2800);
+  }
+
+  // idle hype lines
+  setInterval(()=>{
+    const lines=['Comment one for Real Madrid, two for Barça!','Tap the screen to push the ball!','Who wants it more? Real or Barça?','Send a gift for a power shot!'];
+    say(lines[Math.floor(Math.random()*lines.length)]);
+  }, 25000);
+
+  // ---------- drawing ----------
+  function drawPitch(){
+    const {x,y,w,h}=PITCH;
+    // stripes
+    for(let i=0;i<10;i++){ g.fillStyle = i%2?'#1f7a3a':'#238a41'; g.fillRect(x, y+i*h/10, w, h/10); }
+    g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=5;
+    g.strokeRect(x,y,w,h);
+    g.beginPath(); g.moveTo(x,midY); g.lineTo(x+w,midY); g.stroke();
+    g.beginPath(); g.arc(540,midY,95,0,Math.PI*2); g.stroke();
+    // boxes
+    g.strokeRect(540-210, y, 420, 150); g.strokeRect(540-210, y+h-150, 420, 150);
+    // goals
+    g.fillStyle='rgba(165,0,68,.9)'; g.fillRect(540-120, y-36, 120, 36); g.fillStyle='rgba(0,77,152,.9)'; g.fillRect(540, y-36, 120, 36);
+    g.fillStyle='rgba(255,255,255,.95)'; g.fillRect(540-120, y+h, 240, 36);
+    g.font='bold 30px Segoe UI'; g.textAlign='center';
+    g.fillStyle='#fff'; g.fillText('BARÇA GOAL', 540, y-48);
+    g.fillText('REAL GOAL', 540, y+h+76);
+    // attack arrows hint
+    g.font='bold 28px Segoe UI'; g.fillStyle='rgba(255,255,255,.55)';
+    g.textAlign='left'; g.fillText('⚪ REAL ↑', x+16, midY-16);
+    g.textAlign='right'; g.fillText('BARÇA ↓ 🔵🔴', x+w-16, midY+38);
+  }
+  function drawBars(){
+    const {x,y,h}=PITCH;
+    const bw=40, maxH=h-40;
+    const rh = maxH*Math.min(power.R/400,1), bh = maxH*Math.min(power.B/400,1);
+    g.fillStyle='rgba(255,255,255,.12)'; g.fillRect(x-80, y+20, bw, maxH); g.fillRect(x+PITCH.w+40, y+20, bw, maxH);
+    g.fillStyle='#ffffff'; g.fillRect(x-80, y+20+maxH-rh, bw, rh);
+    const grd=g.createLinearGradient(0,y,0,y+h); grd.addColorStop(0,'#a50044'); grd.addColorStop(1,'#004d98');
+    g.fillStyle=grd; g.fillRect(x+PITCH.w+40, y+20+maxH-bh, bw, bh);
+    g.save(); g.font='bold 24px Segoe UI'; g.fillStyle='#fff'; g.textAlign='center';
+    g.translate(x-60, y+h+30); g.fillText('REAL', 0, 0); g.restore();
+    g.save(); g.font='bold 24px Segoe UI'; g.fillStyle='#fff'; g.textAlign='center';
+    g.translate(x+PITCH.w+60, y+h+30); g.fillText('BARÇA', 0, 0); g.restore();
+  }
+  function drawBall(t){
+    const r=34;
+    g.save(); g.shadowColor='rgba(245,197,66,.9)'; g.shadowBlur=30+Math.min(Math.abs(ball.vy)*3,40);
+    g.fillStyle='#fff'; g.beginPath(); g.arc(ball.x, ball.y, r, 0, Math.PI*2); g.fill(); g.restore();
+    g.save(); g.translate(ball.x, ball.y); g.rotate(ball.y/30);
+    g.fillStyle='#111';
+    for(let i=0;i<5;i++){ const a=i*Math.PI*2/5; g.beginPath(); g.arc(Math.cos(a)*20, Math.sin(a)*20, 7, 0, Math.PI*2); g.fill(); }
+    g.beginPath(); g.arc(0,0,9,0,Math.PI*2); g.fill(); g.restore();
+  }
+
+  let last=performance.now();
+  function loop(now){
+    const dt=Math.min((now-last)/16.67, 3); last=now;
+    // physics
+    if (now >= frozenUntil){
+      ball.y += ball.vy*dt; ball.x += ball.vx*dt;
+      ball.vy *= Math.pow(0.94, dt); ball.vx *= Math.pow(0.92, dt);
+      ball.vx += (540-ball.x)*0.002*dt;                     // drift back to middle lane
+      ball.vy += Math.sin(now/900)*0.03*dt;                  // tiny idle wobble
+      if (ball.x<PITCH.x+40){ball.x=PITCH.x+40; ball.vx*=-.6;} if (ball.x>PITCH.x+PITCH.w-40){ball.x=PITCH.x+PITCH.w-40; ball.vx*=-.6;}
+      if (ball.y <= PITCH.y) { ball.y=PITCH.y; goal('R'); }
+      else if (ball.y >= PITCH.y+PITCH.h) { ball.y=PITCH.y+PITCH.h; goal('B'); }
+    }
+    power.R*=Math.pow(.985,dt); power.B*=Math.pow(.985,dt);
+    // render
+    g.clearRect(0,0,1080,1920);
+    drawPitch(); drawBars();
+    particles = particles.filter(p=>p.life>0);
+    for(const p of particles){ p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.95; p.vy*=.95; p.life-=.02*dt; g.globalAlpha=Math.max(p.life,0); g.fillStyle=p.col; g.beginPath(); g.arc(p.x,p.y,6,0,Math.PI*2); g.fill(); }
+    g.globalAlpha=1;
+    drawBall(now);
+    // danger hint
+    const dist = Math.min(ball.y-PITCH.y, PITCH.y+PITCH.h-ball.y);
+    if (dist<160 && now>=frozenUntil){ g.font='bold 46px Segoe UI'; g.textAlign='center'; g.fillStyle='#f5c542'; g.fillText('🔥 ALMOST A GOAL! 🔥', 540, midY+ (ball.y<midY? 260 : -230)); say(ball.y<midY?'Real Madrid are knocking on the door!':'Barça are so close!'); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  setTimeout(()=>say('Welcome to the Next Goal live cup! Comment one for Real Madrid, two for Barça, and tap to push the ball!', true), 1500);
+})();
+</script>
+</body>
+</html>
