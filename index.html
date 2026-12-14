@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Next Goal FC – LIVE Cup</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#05070c;overflow:hidden;font-family:"Segoe UI",Arial,sans-serif;color:#fff}
+  #wrap{position:absolute;inset:0}
+  #stage{position:absolute;left:50%;top:50%;flex:none;width:1080px;height:1920px;transform-origin:center center;
+    background:radial-gradient(ellipse at 50% 0%,#1b2a4a 0%,#070b14 55%,#03050a 100%);overflow:hidden}
+  canvas{position:absolute;left:0;top:0}
+  .top{position:absolute;left:0;right:0;top:40px;text-align:center}
+  .brand{font-size:34px;letter-spacing:8px;color:#f5c542;font-weight:800}
+  .title{font-size:54px;font-weight:900;margin-top:6px;letter-spacing:2px}
+  .score{display:flex;justify-content:center;align-items:center;gap:36px;margin-top:22px}
+  .team{width:330px;padding:18px 10px;border-radius:22px;font-size:40px;font-weight:900;text-align:center}
+  .real{background:linear-gradient(180deg,#ffffff,#d9dde6);color:#14213d;box-shadow:0 0 40px rgba(255,255,255,.25)}
+  .barca{background:linear-gradient(90deg,#a50044 0 50%,#004d98 50% 100%);color:#fff;box-shadow:0 0 40px rgba(165,0,68,.35)}
+  .num{font-size:96px;font-weight:900;min-width:150px;text-align:center;text-shadow:0 0 30px rgba(245,197,66,.6)}
+  .sub{font-size:26px;opacity:.8;margin-top:10px}
+  .howto{position:absolute;left:40px;right:40px;bottom:330px;display:flex;gap:20px}
+  .card{flex:1;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.12);border-radius:22px;padding:18px 20px;font-size:30px;line-height:1.35}
+  .card b{color:#f5c542}
+  .fans{position:absolute;left:40px;right:40px;bottom:120px;display:flex;gap:20px}
+  .fanbox{flex:1;border-radius:22px;padding:16px 20px;font-size:28px;min-height:170px}
+  .fanbox h3{margin:0 0 8px;font-size:28px;letter-spacing:2px}
+  .fanR{background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35)}
+  .fanB{background:rgba(165,0,68,.18);border:2px solid rgba(0,77,152,.7)}
+  .row{display:flex;justify-content:space-between;white-space:nowrap;overflow:hidden}
+  .row span:first-child{overflow:hidden;text-overflow:ellipsis;max-width:330px}
+  #feed{position:absolute;left:40px;right:40px;top:1352px;height:104px;overflow:hidden;font-size:30px;text-align:center}
+  .ev{background:rgba(0,0,0,.6);border:1px solid rgba(245,197,66,.35);border-radius:16px;padding:6px 16px;margin-bottom:8px;display:inline-block;animation:pop .35s ease-out}
+  @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+  #banner{position:absolute;left:0;right:0;top:700px;text-align:center;font-size:170px;font-weight:900;
+    color:#f5c542;text-shadow:0 0 60px rgba(245,197,66,.9),0 8px 0 #000;opacity:0;transition:opacity .25s}
+  #banner small{display:block;font-size:56px;color:#fff;text-shadow:0 4px 0 #000}
+  .foot{position:absolute;left:0;right:0;bottom:40px;text-align:center;font-size:30px;opacity:.85}
+  #status{position:absolute;left:14px;bottom:10px;font-size:16px;opacity:.5}
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+  <canvas id="c" width="1080" height="1920"></canvas>
+  <div class="top">
+    <div class="brand">NEXT GOAL FC</div>
+    <div class="title">⚽ LIVE CUP</div>
+    <div class="score">
+      <div class="team real">REAL MADRID</div>
+      <div class="num" id="score">0 - 0</div>
